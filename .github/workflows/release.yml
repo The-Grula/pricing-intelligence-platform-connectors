@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check that the tag matches both versions
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          test "$version.0" = "$(node -p "require('./src/erps/business-central/extension/app.json').version")"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm pack
+      - run: dotnet tool install --global Microsoft.Dynamics.BusinessCentral.Development.Tools --version 18.1.43.24897
+      - run: bash src/erps/business-central/extension/build.sh
+      - run: docker build -t "grula-erp:$GITHUB_REF_NAME" .
+      - run: docker save "grula-erp:$GITHUB_REF_NAME" | gzip > grula-erp-image.tar.gz
+      - run: gh release create "$GITHUB_REF_NAME" --generate-notes grula-erp-connector-*.tgz grula-erp-image.tar.gz build/GrulaPriceCopy.app
+        env:
+          GH_TOKEN: ${{ github.token }}

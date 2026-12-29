@@ -1,0 +1,21 @@
+{
+  "id": "6f0a3b52-5d0e-4c53-9d8f-0f5c6f3a7e21",
+  "name": "Grula Price Copy",
+  "publisher": "Grula",
+  "version": "0.1.0.0",
+  "brief": "Lets the Grula connector copy prices into price lists.",
+  "description": "Gives the Grula connector access to the price lists it creates, and to the customer field that names a customer's price list.",
+  "privacyStatement": "",
+  "EULA": "",
+  "help": "https://github.com/The-Grula/pricing-intelligence-platform-connectors",
+  "url": "https://grula.net",
+  "logo": "",
+  "dependencies": [],
+  "platform": "28.0.0.0",
+  "application": "28.0.0.0",
+  "idRanges": [{ "from": 50140, "to": 50149 }],
+  "resourceExposurePolicy": { "allowDebugging": true, "allowDownloadingSource": true, "includeSourceInSymbolFile": true },
+  "runtime": "17.0",
+  "features": ["NoImplicitWith"],
+  "target": "Cloud"
+}

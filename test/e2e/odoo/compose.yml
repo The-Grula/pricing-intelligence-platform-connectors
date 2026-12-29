@@ -1,0 +1,13 @@
+name: grula-erp-odoo
+services:
+  odoo:
+    image: odoo:19.0
+    command: ["odoo", "--database=grula", "--init=sale_management,stock", "--with-demo", "--db-filter=^grula$"]
+    environment: { HOST: db, USER: odoo, PASSWORD: odoo }
+    ports: ["127.0.0.1:8169:8069"]
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:17
+    environment: { POSTGRES_DB: postgres, POSTGRES_USER: odoo, POSTGRES_PASSWORD: odoo }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "odoo"], interval: 2s, retries: 30 }

@@ -1,0 +1,32 @@
+{
+  "id": "17e7edbb-184d-4c92-8ded-a5e8df55d607",
+  "name": "Grula End-to-End Test Setup",
+  "publisher": "Grula",
+  "version": "1.0.0.8",
+  "brief": "Prepares a demo company for the end-to-end tests. Never install it in a real company.",
+  "description": "Prepares a demo company for the end-to-end tests. Never install it in a real company.",
+  "privacyStatement": "",
+  "EULA": "",
+  "help": "https://github.com/The-Grula/pricing-intelligence-platform-connectors",
+  "url": "https://grula.net",
+  "logo": "",
+  "dependencies": [],
+  "platform": "28.0.0.0",
+  "application": "28.0.0.0",
+  "idRanges": [
+    {
+      "from": 50190,
+      "to": 50190
+    }
+  ],
+  "resourceExposurePolicy": {
+    "allowDebugging": true,
+    "allowDownloadingSource": true,
+    "includeSourceInSymbolFile": true
+  },
+  "runtime": "17.0",
+  "features": [
+    "NoImplicitWith"
+  ],
+  "target": "OnPrem"
+}
