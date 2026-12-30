@@ -5,7 +5,7 @@ import { addDays, type Day, noonOf } from './days.ts';
 import type { ErpCustomer, ErpProduct, ErpRecord, PriceRow } from './erps/erp.ts';
 import { invalidInput, stopped } from './errors.ts';
 import type { GrulaClient, LookedUpPrice, PriceLookup } from './grula/client.ts';
-import { type DriverValue, normalizeValue, readRules, Rulebook } from './grula/rulebook.ts';
+import { type DriverValue, findDriver, normalizeValue, readRules, Rulebook } from './grula/rulebook.ts';
 import { HttpError } from './http.ts';
 import { type PricePeriod, toRows } from './timeline.ts';
 
@@ -93,13 +93,11 @@ interface MappedDriver {
 }
 
 function mapDrivers(rulebook: Rulebook, drivers: Record<string, DriverMapping>): MappedDriver[] {
-  const byName = new Map(rulebook.drivers.map((driver) => [normalizeValue(driver.name), driver]));
   const mapped: MappedDriver[] = [];
   const known = new Set<string>();
 
   for (const [name, mapping] of Object.entries(drivers)) {
-    const driver = byName.get(normalizeValue(name));
-    if (!driver) throw invalidInput(`connector.json maps the driver "${name}", which Grula doesn't have. Its drivers are: ${rulebook.drivers.map((known) => known.name).join(', ')}.`);
+    const driver = findDriver(rulebook.drivers, name);
     known.add(driver.id);
     if (!('leaveOut' in mapping)) mapped.push({ driverId: driver.id, name: driver.name, mapping });
   }

@@ -1,6 +1,6 @@
 # Grula ERP connectors
 
-Copies Grula's prices into the price lists of a company's ERP system. Words about prices, such as Price List, Customer Deal, Pricing Date and Pricing Version, mean what the Pricing Intelligence Platform's glossary says.
+Copies Grula's prices into the price lists of a company's ERP system, and sends the prices of its orders and invoices to Grula. Words such as Price List, Customer Deal, Pricing Date, Pricing Version, Sales Line, Sales Step and Discrepancy Case mean what the Pricing Intelligence Platform's glossary says.
 
 ## Language
 
@@ -37,5 +37,5 @@ Undoing a customer's Switch-over, so that the ERP uses the price list it had bef
 _Avoid_: Release, which is a Price Release in Grula; rollback, undo
 
 **Driver Mapping**:
-What says where each driver's value comes from in the ERP: a customer field, a product field or a fixed value. A driver can be left out on purpose, and then its rules never apply to copied prices.
+What says where each driver's value comes from in the ERP: a customer field, a product field, a fixed value or, for Sales Lines only, an order field. A driver can be left out on purpose. Its rules then never apply to copied prices, and Sales Lines that need it can't be checked.
 _Avoid_: Field mapping, configuration

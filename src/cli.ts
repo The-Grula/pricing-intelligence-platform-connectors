@@ -2,12 +2,13 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Connector, type CopyReport, type CustomerSelection } from './connector.ts';
+import { addDays, type Day } from './days.ts';
 import { ConnectorError, ExitCode, invalidInput } from './errors.ts';
 import type { Runtime } from './runtime.ts';
 import { withLock } from './state.ts';
-import { describeReport, summarize } from './text-report.ts';
+import { describeReport, describeSales, summarize } from './text-report.ts';
 
-const help = `Copies prices from Grula into the price lists of an ERP.
+const help = `Copies prices from Grula into the price lists of an ERP, and sends the prices of orders and invoices to Grula.
 
 Usage: grula-erp <command> [options]
 
@@ -18,10 +19,12 @@ Commands
   switch-over    Make customers use their copied price list
   hand-back      Give customers the price list back they had before
   create-values  Add customers and products to Grula that it doesn't know yet
+  send-sales     Send confirmed orders and posted invoices to Grula's sales checks. Changes nothing in the ERP
 
 Options
   --folder <path>         Folder with connector.json, state.json and report.json (default: the current one)
-  --every <minutes>       copy: look for changes every so many minutes, and don't stop
+  --every <minutes>       copy, send-sales: look for changes every so many minutes, and don't stop
+  --from <day>            send-sales: start with documents of this day, such as 2026-01-31. At most 13 months ago
   --accept-missing        copy: go on although more than 5% of a list's prices would disappear
   --customer <code>       switch-over, hand-back: a customer, can be repeated
   --all                   switch-over, hand-back: all customers
@@ -33,6 +36,7 @@ Environment variables: GRULA_TOKEN, and for the ERP ODOO_API_KEY, BC_CLIENT_ID a
 const optionTypes = {
   folder: { type: 'string', default: '.' },
   every: { type: 'string' },
+  from: { type: 'string' },
   'accept-missing': { type: 'boolean', default: false },
   customer: { type: 'string', multiple: true, default: [] as string[] },
   all: { type: 'boolean', default: false },
@@ -47,6 +51,7 @@ const optionsByCommand: Record<string, string[]> = {
   'switch-over': ['customer', 'all', 'yes'],
   'hand-back': ['customer', 'all', 'yes'],
   'create-values': ['yes'],
+  'send-sales': ['every', 'from'],
 };
 
 type Values = ReturnType<typeof parse>['values'];
@@ -70,6 +75,12 @@ function readInterval(minutes: string): number {
   return value * 60_000;
 }
 
+function readDay(day: string): Day {
+  const isDay = /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day)) && addDays(day, 0) === day;
+  if (!isDay) throw invalidInput('--from needs a day such as 2026-01-31.');
+  return day;
+}
+
 function describeList(title: string, lines: string[]): string {
   return `${title} (${lines.length}):\n${lines.map((line) => `  ${line}\n`).join('')}`;
 }
@@ -84,22 +95,16 @@ async function useConnector<T>(folder: string, runtime: Runtime, work: (connecto
   }
 }
 
-async function copyRepeatedly(folder: string, interval: number, acceptMissing: boolean, runtime: Runtime): Promise<never> {
+type Log = (text: string) => void;
+
+async function repeat(folder: string, interval: number, runtime: Runtime, work: (connector: Connector, log: Log, isFirst: boolean) => Promise<void>): Promise<never> {
   const log = (text: string): void => runtime.writeOutput(`${runtime.now().toISOString()} ${text}\n`);
 
   log(`Looking for changes every ${interval / 60_000} minutes.`);
 
   for (let isFirst = true; ; isFirst = false) {
     try {
-      await withLock(folder, runtime, () =>
-        useConnector(folder, runtime, async (connector) => {
-          if (!(await connector.isCopyNeeded())) return;
-          const report = await connector.copy(isFirst && acceptMissing);
-          keepReport(folder, report);
-          log(summarize(report));
-          for (const warning of await connector.findWarnings()) log(`Warning: ${warning}`);
-        }),
-      );
+      await withLock(folder, runtime, () => useConnector(folder, runtime, (connector) => work(connector, log, isFirst)));
     } catch (error) {
       if (!(error instanceof ConnectorError)) throw error;
       runtime.writeError(`${runtime.now().toISOString()} ${error.message}\n`);
@@ -107,6 +112,10 @@ async function copyRepeatedly(folder: string, interval: number, acceptMissing: b
 
     await runtime.sleep(interval);
   }
+}
+
+async function logWarnings(connector: Connector, log: Log): Promise<void> {
+  for (const warning of await connector.findWarnings()) log(`Warning: ${warning}`);
 }
 
 function keepReport(folder: string, report: CopyReport): void {
@@ -142,6 +151,8 @@ async function runOnConnector(command: string, values: Values, connector: Connec
         describeList('Left alone, because someone changed the price list by hand', takenBack)
       );
     }
+    case 'send-sales':
+      return `${describeSales(await connector.sendSales(values.from === undefined ? undefined : readDay(values.from)))}.\n`;
     default: {
       const created = await connector.createValues(values.yes);
       return describeList(values.yes ? 'Added to Grula' : 'Would be added to Grula', created.map(({ driver, value }) => `${driver}: ${value}`));
@@ -155,7 +166,24 @@ async function runCommand(command: string, values: Values, runtime: Runtime): Pr
   const changesErp = isConfirmable ? values.yes : command !== 'preview';
 
   if (command === 'copy' && values.every !== undefined) {
-    return copyRepeatedly(folder, readInterval(values.every), values['accept-missing'], runtime);
+    return repeat(folder, readInterval(values.every), runtime, async (connector, log, isFirst) => {
+      if (!(await connector.isCopyNeeded())) return;
+      const report = await connector.copy(isFirst && values['accept-missing']);
+      keepReport(folder, report);
+      log(summarize(report));
+      await logWarnings(connector, log);
+    });
+  }
+
+  if (command === 'send-sales' && values.every !== undefined) {
+    let from = values.from === undefined ? undefined : readDay(values.from);
+
+    return repeat(folder, readInterval(values.every), runtime, async (connector, log) => {
+      const report = await connector.sendSales(from);
+      from = undefined;
+      if (report.orders.changed + report.invoices.changed > 0) log(describeSales(report));
+      await logWarnings(connector, log);
+    });
   }
 
   const execute = (): Promise<void> =>

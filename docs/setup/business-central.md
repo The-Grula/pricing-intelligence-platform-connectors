@@ -1,7 +1,7 @@
 # Business Central 28 and newer
 
 1. Turn on **Feature Management > New sales pricing experience**, if it isn't on already.
-2. Install the extension **Grula Price Copy**: upload `GrulaPriceCopy.app` under **Extension Management**. It adds one web service and one permission set, and no pages or tables. To build it yourself, run `src/erps/business-central/extension/build.sh`, which writes it to `build`.
+2. Install the extension **Grula Price Copy**: upload `GrulaPriceCopy.app` under **Extension Management**. It adds two web services and two permission sets, and no pages or tables. To build it yourself, run `src/erps/business-central/extension/build.sh`, which writes it to `build`.
 3. Give the connector access.
 
 ## Online
@@ -34,3 +34,14 @@ Set `BC_USER` and `BC_PASSWORD` (the web service access key).
 - Prices are per base unit of measure, and Business Central converts them.
 - Business Central always takes the lowest price that matches. The connector reports every price of another price list that is lower than Grula's, also one that is lower only without VAT or after a line discount, and Quantity Breaks whose price goes up. Line and invoice discounts are turned off for copied prices.
 - Business Central prices an order by its **Order Date**. Its standard API stores `orderDate` only as the document date, so an order imported that way gets the price of the day it is imported.
+
+## Check orders and invoices
+
+For `send-sales` alone, give the app or user the permission set **GRULA SALES** instead of the two above. It can only read, and the new sales pricing experience isn't needed. If the same user copies prices, assign it in addition.
+
+- **Order fields** are the English field names of the sales order, such as `Shipping Agent Code`: `"sales": { "drivers": { "Delivery": { "order": "Shipping Agent Code" } } }`. Posted invoices have most of them too.
+- Only released orders are sent. If you reopen one, Grula keeps what it had until you release it again.
+- Business Central deletes orders. If there is an invoice for a deleted order, Grula keeps it, and otherwise it counts as cancelled.
+- An order counts from its **Order Date**, an invoice from its **Posting Date**.
+- The customer is the one the invoice goes to (**Bill-to**), because Business Central takes its prices too.
+- A credit memo belongs to the invoice in **Applies-to Doc. No.** Cancelling or correcting a posted invoice fills it in.

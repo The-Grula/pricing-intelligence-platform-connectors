@@ -34,6 +34,38 @@ interface ChangeRequest {
   add: { item: string; minQuantity: number; from: string; to: string; price: number }[];
 }
 
+export interface SalesLine {
+  line: number;
+  no: string;
+  quantity: number;
+  amount: number;
+  isItem?: boolean;
+  orderNo?: string;
+  orderLine?: number;
+}
+
+export interface SalesRecord {
+  number: string;
+  day: string;
+  changedAt: string;
+  customer: string;
+  lines: SalesLine[];
+  orderNo?: string;
+  orderDay?: string;
+  orderFields?: Record<string, string>;
+  creditedInvoice?: string;
+}
+
+interface SalesRequest {
+  from: string;
+  changedSince: string;
+  after: string;
+  limit: number;
+  customerFields: string[];
+  itemFields: string[];
+  orderFields: string[];
+}
+
 const notFound: FakeResponse = { status: 404, body: { error: { code: 'BadRequest_NotFound', message: 'Not found' } } };
 
 /** Answers like the extension of Business Central, and prices order lines like the "Price Calculation - V16" codeunit. */
@@ -43,6 +75,10 @@ export class FakeBusinessCentral {
   readonly items = new Map<string, { name: string; fields: Record<string, string> }>();
   readonly priceLists = new Map<string, { name: string; currency: string; isActive: boolean }>();
   lines: Line[] = [];
+  /** Released ones only. */
+  orders: SalesRecord[] = [];
+  readonly invoices: SalesRecord[] = [];
+  readonly creditMemos: SalesRecord[] = [];
   usesPriceLists = true;
   unitPriceDecimals = 5;
 
@@ -91,7 +127,7 @@ export class FakeBusinessCentral {
 
   #answer({ path, query, headers, body }: FakeRequest): FakeResponse {
     if (headers.authorization !== `Basic ${Buffer.from('connector:key').toString('base64')}`) return { status: 401, body: { error: { message: 'Unauthorized' } } };
-    const procedure = /^\/BC\/ODataV4\/GrulaPriceCopy_(\w+)$/.exec(path)?.[1];
+    const procedure = /^\/BC\/ODataV4\/(?:GrulaPriceCopy|GrulaSales)_(\w+)$/.exec(path)?.[1];
     if (!procedure || query.get('company') !== 'CRONUS') return notFound;
     const { request = '' } = body as { request?: string };
 
@@ -144,9 +180,43 @@ export class FakeBusinessCentral {
         const others = this.lines.filter(({ source }) => source !== 'Customer Price Group').slice(skip);
         return JSON.stringify({ records: others.slice(0, limit), hasMore: others.length >= limit });
       }
+      case 'ReadOrders':
+        return this.#readSales(this.orders, request);
+      case 'ReadInvoices':
+        return this.#readSales(this.invoices, request);
+      case 'ReadCreditMemos':
+        return this.#readSales(this.creditMemos, request);
+      case 'ReadInvoiceLines': {
+        const { numbers } = JSON.parse(request) as { numbers: string[] };
+        return JSON.stringify(this.invoices.filter(({ number }) => numbers.includes(number)).flatMap(({ number, lines }) => lines.map((line) => ({ invoice: number, ...line }))));
+      }
+      case 'FindDeletedOrders': {
+        const { numbers } = JSON.parse(request) as { numbers: string[] };
+        const deleted = numbers.filter((number) => !this.orders.some((order) => order.number === number));
+        return JSON.stringify(deleted.map((number) => ({ number, isInvoiced: this.invoices.some(({ lines }) => lines.some(({ orderNo }) => orderNo === number)) })));
+      }
       default:
         throw new Error(`${procedure} is not faked`);
     }
+  }
+
+  #readSales(records: SalesRecord[], request: string): string {
+    const { from, changedSince, after, limit, customerFields, itemFields, orderFields } = JSON.parse(request) as SalesRequest;
+    const pick = (fields: Record<string, string> | undefined, names: string[]): Record<string, string> => Object.fromEntries(names.map((name) => [name, fields?.[name] ?? '']));
+    const left = records
+      .filter(({ number, day, changedAt }) => number > after && day >= from && changedAt >= changedSince)
+      .sort((first, second) => (first.number < second.number ? -1 : 1));
+    const page = left.slice(0, limit).map((record) => ({
+      orderNo: '',
+      orderDay: '',
+      creditedInvoice: '',
+      ...record,
+      currency: this.customers.get(record.customer)?.currency,
+      customerFields: pick(this.customers.get(record.customer)?.fields, customerFields),
+      orderFields: pick(record.orderFields, orderFields),
+      lines: record.lines.map((line) => ({ isItem: true, orderNo: '', orderLine: 0, ...line, itemFields: pick(this.items.get(line.no)?.fields, itemFields) })),
+    }));
+    return JSON.stringify({ records: page, hasMore: left.length >= limit });
   }
 
   #getActive(code: string): { name: string; currency: string; isActive: boolean } {

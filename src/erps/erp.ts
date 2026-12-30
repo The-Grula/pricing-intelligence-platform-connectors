@@ -56,10 +56,59 @@ export interface CustomerPrices {
 /** The rows each customer gets, by product. */
 export type CopiedPrices = ReadonlyMap<string, ReadonlyMap<string, PriceRow[]>>;
 
+/** Names of fields whose values are needed, by the record they belong to. */
+export type SalesFields = Record<'customer' | 'product' | 'order', string[]>;
+
+export interface DocumentLine {
+  document: string;
+  line: string;
+}
+
+export interface SoldLine {
+  /** Stays the same when the document is changed. */
+  id: string;
+  customer: string;
+  product: string;
+  /** False for freight, services, down payments, separate discounts and everything else that has no price in a price list. */
+  isProduct: boolean;
+  /** In the product's base unit. Negative on a credit note. */
+  quantity: number;
+  /** For the whole line after all discounts, without tax. Negative on a credit note. */
+  amount: number;
+  /** A field with several values is missing. */
+  fields: Record<keyof SalesFields, Record<string, string>>;
+  orderLine?: DocumentLine;
+  orderDay?: Day;
+  creditedInvoiceLine?: DocumentLine;
+}
+
+export interface SalesDocument {
+  number: string;
+  day: Day;
+  currency: string;
+  /** Empty if the order was cancelled, or the document taken back. */
+  lines: SoldLine[];
+}
+
+export interface SalesPeriod {
+  from: Day;
+  /** Only documents changed since then. */
+  changedSince?: Date;
+}
+
+/** Confirmed orders, posted invoices and credit notes. Reads only. */
+export interface ErpSales {
+  readOrders(period: SalesPeriod, fields: SalesFields): AsyncIterable<SalesDocument[]>;
+  readInvoices(period: SalesPeriod, fields: SalesFields): AsyncIterable<SalesDocument[]>;
+  /** For an ERP that deletes orders once they are invoiced, and also when they are cancelled. */
+  findDeletedOrders?(numbers: string[]): Promise<{ number: string; isInvoiced: boolean }[]>;
+}
+
 export interface Erp {
   readonly name: string;
   readonly identity: string;
   readonly customerPrices?: CustomerPrices;
+  readonly sales?: ErpSales;
   findProblems(): Promise<string[]>;
   findWarnings(): Promise<string[]>;
   readCustomers(fields: string[], ids?: string[]): Promise<ErpCustomer[]>;

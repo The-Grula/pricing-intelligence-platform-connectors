@@ -1,7 +1,7 @@
 {
   "name": "@grula/erp-connector",
   "version": "0.1.0",
-  "description": "Copies prices from the Grula Pricing Intelligence Platform into Odoo, Microsoft Dynamics 365 Business Central and SAP Business One.",
+  "description": "Copies prices from the Grula Pricing Intelligence Platform into Odoo, Microsoft Dynamics 365 Business Central and SAP Business One, and sends the prices of orders and invoices back to be checked.",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -20,7 +20,9 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/*.test.ts\"",
     "e2e:odoo": "node --test test/e2e/odoo/odoo.test.ts",
-    "e2e:business-central": "node --test test/e2e/business-central/business-central.test.ts"
+    "e2e:odoo-sales": "node --test test/e2e/odoo/odoo-sales.test.ts",
+    "e2e:business-central": "node --test test/e2e/business-central/business-central.test.ts",
+    "e2e:business-central-sales": "node --test test/e2e/business-central/business-central-sales.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

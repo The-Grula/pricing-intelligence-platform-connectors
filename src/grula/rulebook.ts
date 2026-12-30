@@ -188,7 +188,21 @@ export class Rulebook {
   }
 }
 
-function collectNames({ drivers, ruleDrivers }: GrulaRules): Map<string, string[]> {
+export function findDriver(drivers: Driver[], name: string): Driver {
+  const driver = drivers.find((candidate) => normalizeValue(candidate.name) === normalizeValue(name));
+  if (!driver) throw invalidInput(`connector.json maps the driver "${name}", which Grula doesn't have. Its drivers are: ${drivers.map((known) => known.name).join(', ')}.`);
+  return driver;
+}
+
+/** A Price List or an adjustment can call a driver by another name, and only answers to that one. */
+export async function readDriverNames(client: GrulaClient, driverNames: string[]): Promise<Map<string, string[]>> {
+  const [drivers, priceListDrivers, categories] = await Promise.all([client.getDrivers(), client.getPriceListDrivers(), client.getAdjustmentCategories()]);
+  const adjustmentDrivers = await mapConcurrently(categories, parallelRequests, ({ id }) => client.getAdjustmentDrivers(id));
+  const namesByDriver = collectNames({ drivers, ruleDrivers: [...priceListDrivers, ...adjustmentDrivers.flat()] });
+  return new Map(driverNames.map((name) => [name, namesByDriver.get(findDriver(drivers, name).id) as string[]]));
+}
+
+function collectNames({ drivers, ruleDrivers }: Pick<GrulaRules, 'drivers' | 'ruleDrivers'>): Map<string, string[]> {
   const owners = new Map<string, string>();
   const namesByDriver = new Map<string, string[]>();
   const driverNames = new Map(drivers.map(({ id, name }) => [id, name]));

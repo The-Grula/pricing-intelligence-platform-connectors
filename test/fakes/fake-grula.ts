@@ -19,6 +19,25 @@ interface Deal extends Rule {
   breaks: Record<number, number>;
 }
 
+export interface SentLine {
+  document: string;
+  line: string;
+  documentDate: string;
+  quantity: number;
+  netPrice: number;
+  drivers: { name: string; value: string }[];
+  isProduct: boolean;
+  orderDate?: string;
+  origin?: { step: string; document: string; line: string };
+  creditedInvoice?: { document: string; line: string };
+}
+
+interface SalesBody {
+  step: string;
+  lines: SentLine[];
+  completeDocuments: string[];
+}
+
 interface LookupBody {
   priceRequests: { priceDrivers: { name: string; value: string }[]; currencyThreeLetterCode: string; pricingDate: string; quantity: number }[];
 }
@@ -33,6 +52,9 @@ export class FakeGrula {
   readonly names: Record<string, string> = {};
   readonly brokenValues = new Set<string>();
   readonly staleAnswers = new Map<string, number>();
+  /** The lines Grula has now, by step, document and line. */
+  readonly salesLines = new Map<string, SentLine>();
+  hasSalesChecks = true;
   pricingVersion = 1;
   onLookup: (() => void) | undefined;
 
@@ -82,11 +104,24 @@ export class FakeGrula {
       case 'POST /api/v1/driver-items/batch':
         for (const { driverId: driver, value } of (body as { driverItems: { driverId: string; value: string }[] }).driverItems) this.drivers[driver]?.push(value);
         return {};
+      case 'POST /api/v1/sales-checks/sales-lines':
+        return this.hasSalesChecks ? this.#receive(body as SalesBody) : { status: 404 };
       case 'POST /api/v1/prices':
         return this.#lookUp(body as LookupBody);
       default:
         return { status: 404, body: { title: `${method} ${path} is not faked` } };
     }
+  }
+
+  #receive({ step, lines, completeDocuments }: SalesBody): FakeResponse {
+    if (lines.length > 1000 || completeDocuments.length > 1000) return { status: 400, body: { detail: 'Too many' } };
+    const toKey = ({ document, line }: SentLine): string => `${step} ${document} ${line}`;
+    const sent = new Set(lines.map(toKey));
+    const withdrawn = [...this.salesLines].filter(([key, line]) => key.startsWith(`${step} `) && completeDocuments.includes(line.document) && !sent.has(key));
+    const changed = lines.filter((line) => JSON.stringify(this.salesLines.get(toKey(line))) !== JSON.stringify(line));
+    for (const [key] of withdrawn) this.salesLines.delete(key);
+    for (const line of changed) this.salesLines.set(toKey(line), line);
+    return { body: { receivedCount: lines.length, changedCount: changed.length + withdrawn.length, tooOldCount: 0 } };
   }
 
   #lookUp({ priceRequests }: LookupBody): FakeResponse {

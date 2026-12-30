@@ -1,10 +1,13 @@
 namespace Grula.EndToEndTest;
 
+using Microsoft.Foundation.Shipping;
 using Microsoft.Foundation.UOM;
 using Microsoft.Inventory.Item;
 using Microsoft.Pricing.PriceList;
 using Microsoft.Sales.Customer;
 using Microsoft.Sales.Document;
+using Microsoft.Sales.History;
+using Microsoft.Sales.Posting;
 using System.Environment.Configuration;
 using System.Integration;
 using System.Security.AccessControl;
@@ -67,7 +70,8 @@ codeunit 50190 "Grula Test Setup"
         Item.Get(itemNo);
         Item.Validate("Gen. Prod. Posting Group", Example."Gen. Prod. Posting Group");
         Item.Validate("VAT Prod. Posting Group", Example."VAT Prod. Posting Group");
-        Item.Validate("Inventory Posting Group", Example."Inventory Posting Group");
+        if Item.IsInventoriableType() then
+            Item.Validate("Inventory Posting Group", Example."Inventory Posting Group");
         if Item."Base Unit of Measure" = '' then
             Item.Validate("Base Unit of Measure", Example."Base Unit of Measure");
         Item.Modify(true);
@@ -126,6 +130,106 @@ codeunit 50190 "Grula Test Setup"
     end;
 
     /// <summary>
+    /// Enters an order with prices typed in by hand, and releases it. Returns its number.
+    /// </summary>
+    procedure ReleaseOrder(request: Text): Text
+    var
+        SalesHeader: Record "Sales Header";
+        SalesLine: Record "Sales Line";
+        ReleaseSalesDocument: Codeunit "Release Sales Document";
+        Body: JsonObject;
+        Line: JsonObject;
+        Token: JsonToken;
+    begin
+        Body.ReadFrom(request);
+        SalesHeader."Document Type" := SalesHeader."Document Type"::Order;
+        SalesHeader.Insert(true);
+        SalesHeader.Validate("Sell-to Customer No.", CopyStr(Body.GetText('customer'), 1, 20));
+        SalesHeader.Validate("Prices Including VAT", Body.GetBoolean('includesVat'));
+        SalesHeader.Validate("Shipping Agent Code", CopyStr(Body.GetText('shippingAgent'), 1, 10));
+        SalesHeader."External Document No." := SalesHeader."No.";
+        SalesHeader.Modify(true);
+
+        foreach Token in Body.GetArray('lines') do begin
+            Line := Token.AsObject();
+            SalesLine.Init();
+            SalesLine."Document Type" := SalesHeader."Document Type";
+            SalesLine."Document No." := SalesHeader."No.";
+            SalesLine."Line No." += 10000;
+            SalesLine.Validate(Type, SalesLine.Type::Item);
+            SalesLine.Validate("No.", CopyStr(Line.GetText('item'), 1, 20));
+            if Line.GetText('unit') <> '' then
+                SalesLine.Validate("Unit of Measure Code", CopyStr(Line.GetText('unit'), 1, 10));
+            SalesLine.Validate(Quantity, Line.GetDecimal('quantity'));
+            SalesLine.Validate("Unit Price", Line.GetDecimal('price'));
+            SalesLine.Validate("Line Discount %", Line.GetDecimal('discount'));
+            SalesLine.Insert(true);
+        end;
+
+        if Body.GetBoolean('isReleased') then
+            ReleaseSalesDocument.PerformManualRelease(SalesHeader);
+        exit(SalesHeader."No.");
+    end;
+
+    /// <summary>
+    /// Ships and invoices an order after a price was changed by hand. Returns the number of the invoice.
+    /// </summary>
+    procedure PostOrder(orderNo: Code[20]; itemNo: Code[20]; price: Decimal; quantityToShip: Decimal): Text
+    var
+        SalesHeader: Record "Sales Header";
+        SalesLine: Record "Sales Line";
+        ReleaseSalesDocument: Codeunit "Release Sales Document";
+    begin
+        SalesHeader.Get(SalesHeader."Document Type"::Order, orderNo);
+        ReleaseSalesDocument.PerformManualReopen(SalesHeader);
+        SalesLine.SetRange("Document Type", SalesHeader."Document Type");
+        SalesLine.SetRange("Document No.", orderNo);
+        SalesLine.SetRange("No.", itemNo);
+        if SalesLine.FindFirst() then begin
+            SalesLine.Validate("Unit Price", price);
+            if quantityToShip > 0 then
+                SalesLine.Validate("Qty. to Ship", quantityToShip);
+            SalesLine.Modify(true);
+        end;
+        SalesHeader.Ship := true;
+        SalesHeader.Invoice := true;
+        Codeunit.Run(Codeunit::"Sales-Post", SalesHeader);
+        exit(SalesHeader."Last Posting No.");
+    end;
+
+    /// <summary>
+    /// What "Cancel" on a posted invoice does.
+    /// </summary>
+    procedure CancelInvoice(invoiceNo: Code[20])
+    var
+        SalesInvoiceHeader: Record "Sales Invoice Header";
+        CorrectPostedSalesInvoice: Codeunit "Correct Posted Sales Invoice";
+    begin
+        SalesInvoiceHeader.Get(invoiceNo);
+        CorrectPostedSalesInvoice.CancelPostedInvoice(SalesInvoiceHeader);
+    end;
+
+    procedure DeleteOrder(orderNo: Code[20])
+    var
+        SalesHeader: Record "Sales Header";
+        ReleaseSalesDocument: Codeunit "Release Sales Document";
+    begin
+        SalesHeader.Get(SalesHeader."Document Type"::Order, orderNo);
+        ReleaseSalesDocument.PerformManualReopen(SalesHeader);
+        SalesHeader.Delete(true);
+    end;
+
+    procedure AddShippingAgent(agent: Code[10])
+    var
+        ShippingAgent: Record "Shipping Agent";
+    begin
+        if ShippingAgent.Get(agent) then
+            exit;
+        ShippingAgent.Code := agent;
+        ShippingAgent.Insert(true);
+    end;
+
+    /// <summary>
     /// A price or a discount from outside the connector.
     /// </summary>
     procedure AddForAllCustomers(itemNo: Code[20]; price: Decimal; discountPercent: Decimal; includesVat: Boolean)
@@ -174,7 +278,7 @@ codeunit 50190 "Grula Test Setup"
     /// <summary>
     /// The user of the connector, with only the permission sets from the setup guide.
     /// </summary>
-    procedure CreateConnectorUser(userName: Text[50]; password: Text)
+    procedure CreateConnectorUser(userName: Text[50]; password: Text; permissionSets: Text)
     var
         User: Record User;
         AccessControl: Record "Access Control";
@@ -188,7 +292,7 @@ codeunit 50190 "Grula Test Setup"
         AccessControl.SetRange("User Security ID", User."User Security ID");
         AccessControl.DeleteAll(true);
 
-        AggregatePermissionSet.SetFilter("Role ID", '%1|%2', 'GRULA PRICE COPY', 'D365 READ');
+        AggregatePermissionSet.SetFilter("Role ID", permissionSets);
         AggregatePermissionSet.FindSet();
         repeat
             AccessControl.Init();

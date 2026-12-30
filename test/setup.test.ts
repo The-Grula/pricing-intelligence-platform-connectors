@@ -58,6 +58,9 @@ test('explains what is wrong in the configuration', () => {
     [{ timeZone: 'Pacific/Kiritimati' }, /too far from UTC/],
     [{ drivers: { Client: { customer: 'ref' } } }, /at least one driver must come from a product/],
     [{ drivers: { Product: { product: 'a', customer: 'b' } } }, /needs exactly one/],
+    [{ drivers: { Product: { order: 'name' } } }, /needs exactly one/],
+    [{ sales: { drivers: { Delivery: { order: '' } } } }, /driver "Delivery" needs exactly one of .*"order"/],
+    [{ sales: {} }, /"sales.drivers" is missing/],
     [{ extra: 1 }, /unknown setting "extra"/],
   ];
 

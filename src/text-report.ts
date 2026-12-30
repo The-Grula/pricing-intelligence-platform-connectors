@@ -1,4 +1,4 @@
-import type { CopyReport, LeftOut } from './connector.ts';
+import type { CopyReport, LeftOut, SalesReport } from './connector.ts';
 
 const maxLines = 10;
 
@@ -28,6 +28,20 @@ export function summarize(report: CopyReport): string {
     report.takenBackCustomers.length > 0 && `${report.takenBackCustomers.length} customers taken off by hand`,
   ].filter((extra) => extra !== false);
   return [`Pricing Version ${report.pricingVersion}: ${report.priceLists.length} price lists, ${priced} prices today, ${changed} products changed`, ...extras].join(', ');
+}
+
+export function describeSales({ orders, invoices }: SalesReport): string {
+  const withdrawn = orders.withdrawn + invoices.withdrawn;
+  const tooOld = orders.tooOld + invoices.tooOld;
+  const extras = [
+    withdrawn > 0 && `${withdrawn} documents without confirmed lines`,
+    tooOld > 0 && `${tooOld} lines left out because they are older than 13 months`,
+  ].filter((extra) => extra !== false);
+  return [
+    `Sent ${orders.lines} lines of ${orders.documents} orders, and ${invoices.lines} lines of ${invoices.documents} invoices and credit notes`,
+    `${orders.changed + invoices.changed} lines were new or changed`,
+    ...extras,
+  ].join(', ');
 }
 
 export function describeReport(report: CopyReport): string {

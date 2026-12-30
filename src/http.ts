@@ -4,7 +4,7 @@ import type { Runtime } from './runtime.ts';
 const maxAttempts = 4;
 const maxRetryDelaySeconds = 60;
 const timeoutMilliseconds = 180_000;
-const temporaryStatuses = [429, 502, 503, 504];
+const temporaryStatuses = [409, 429, 502, 503, 504];
 
 export interface HttpRequest {
   method: string;

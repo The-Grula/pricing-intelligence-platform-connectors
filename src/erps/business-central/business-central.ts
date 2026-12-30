@@ -5,6 +5,7 @@ import type { CompetingPrice, CopiedPriceList, CopiedPrices, Erp, ErpCustomer, E
 import { ConnectorError, ExitCode, invalidInput } from '../../errors.ts';
 import { HttpClient, HttpError, parseJson } from '../../http.ts';
 import { isCopiedPriceListName } from '../../price-copy.ts';
+import { BusinessCentralSales } from './business-central-sales.ts';
 import type { Runtime } from '../../runtime.ts';
 import { coversDay } from '../../timeline.ts';
 
@@ -104,6 +105,7 @@ function overlaps(first: { from: Day | null; to: Day | null }, second: { from: D
 export class BusinessCentral implements Erp {
   readonly name = 'Business Central';
   readonly identity: string;
+  readonly sales = new BusinessCentralSales(async (procedure, request) => JSON.parse(await this.#send(`GrulaSales_${procedure}`, JSON.stringify(request), true)));
   readonly #config: BusinessCentralConfig;
   readonly #options: Options;
   readonly #runtime: Runtime;
@@ -214,11 +216,11 @@ export class BusinessCentral implements Erp {
   }
 
   async isPriceListInUse(priceListId: string): Promise<boolean> {
-    return (await this.#send<boolean>('IsPriceListInUse', priceListId, true)) === true;
+    return (await this.#send<boolean>('GrulaPriceCopy_IsPriceListInUse', priceListId, true)) === true;
   }
 
   async retirePriceList(priceListId: string): Promise<void> {
-    await this.#send('RetirePriceList', priceListId, true);
+    await this.#send('GrulaPriceCopy_RetirePriceList', priceListId, true);
   }
 
   async assignPriceList(customerId: string, priceListId: string | null): Promise<void> {
@@ -280,14 +282,14 @@ export class BusinessCentral implements Erp {
   }
 
   #callForText(procedure: string, request: unknown, canRepeat: boolean): Promise<string> {
-    return this.#send(procedure, request === undefined ? undefined : JSON.stringify(request), canRepeat);
+    return this.#send(`GrulaPriceCopy_${procedure}`, request === undefined ? undefined : JSON.stringify(request), canRepeat);
   }
 
-  async #send<T>(procedure: string, request: string | undefined, canRepeat: boolean): Promise<T> {
+  async #send<T>(action: string, request: string | undefined, canRepeat: boolean): Promise<T> {
     try {
       const { text } = await this.#http.send({
         method: 'POST',
-        path: `${this.#service}/GrulaPriceCopy_${procedure}`,
+        path: `${this.#service}/${action}`,
         query: { company: this.#config.company },
         headers: { Authorization: await this.#getAuthorization() },
         body: request === undefined ? {} : { request },
@@ -300,7 +302,7 @@ export class BusinessCentral implements Erp {
       }
 
       if (error instanceof HttpError && error.status === 404) {
-        throw invalidInput(`Business Central doesn't know the web service GrulaPriceCopy or the company "${this.#config.company}". Is the extension "Grula Price Copy" installed?`);
+        throw invalidInput(`Business Central doesn't know the web service ${action.split('_')[0]} or the company "${this.#config.company}". Is the extension "Grula Price Copy" installed?`);
       }
 
       throw error;

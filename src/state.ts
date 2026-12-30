@@ -17,6 +17,14 @@ export interface State {
   erp: string;
   customers: Record<string, SwitchedCustomer>;
   lastCopy?: { pricingVersion: number; day: Day; config: string };
+  sales?: {
+    /** Documents before this day are never sent. */
+    firstDay: Day;
+    sentUntil: string;
+    drivers: string;
+    /** Only for an ERP that deletes orders. */
+    openOrders?: string[];
+  };
 }
 
 const lockExpiryMilliseconds = 120_000;

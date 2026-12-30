@@ -20,3 +20,13 @@ Add `"companyId"` if the user has access to several companies.
 - Prices are per unit of measure of the product, and Odoo converts them for packs.
 - Products whose sales price includes tax, and combos, are left out and reported.
 - Promotions and loyalty programs can still lower a price on the order. The connector warns when there are any.
+
+## Check orders and invoices
+
+For `send-sales` alone, the user needs only the right **Sales: User: All Documents**, and the price list settings above don't matter.
+
+- **Order fields** are the technical names of the sales order, such as `client_order_ref` or `carrier_id.name`: `"sales": { "drivers": { "Delivery": { "order": "carrier_id.name" } } }`.
+- An order counts from the day it was confirmed, an invoice from its invoice date.
+- The customer is the company, also when a contact of it ordered.
+- An invoice line belongs to an order line if it was created from exactly one.
+- Combos aren't checked, because Odoo splits their price among the parts.

@@ -3,10 +3,9 @@ import { before, test } from 'node:test';
 import { toInstant } from '../../../src/days.ts';
 import type { GrulaSetup } from '../grula.ts';
 import { ConnectorFolder } from '../run-connector.ts';
+import { apiKey, create, odoo, readCompanyCurrency, url } from './api.ts';
 import { askGrula, countries, type Customer, customers, dealEnd, discountDay, inDays, priceDay, type Product, products, setUpRules, timeZone, today } from '../scenario.ts';
 
-const url = process.env.ODOO_URL ?? 'http://127.0.0.1:8169';
-const apiKey = process.env.ODOO_API_KEY ?? '';
 const prefix = `E${Date.now().toString(36)}-`.toUpperCase();
 const ownPrice = 777;
 const customerIds = new Map<Customer, number>();
@@ -17,22 +16,6 @@ let connector: ConnectorFolder;
 let packId = 0;
 
 const currencyOf = (customer: Customer): string => (customer === 'C5' ? 'EUR' : ownCurrency);
-
-async function odoo<T>(model: string, method: string, body: Record<string, unknown>): Promise<T> {
-  const response = await fetch(`${url}/json/2/${model}/${method}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Odoo-Database': 'grula' },
-    body: JSON.stringify(body),
-  });
-  const text = await response.text();
-  assert.ok(response.ok, `${model}.${method}: ${text.slice(0, 500)}`);
-  return JSON.parse(text) as T;
-}
-
-async function create(model: string, vals: Record<string, unknown>): Promise<number> {
-  const [id] = await odoo<number[]>(model, 'create', { vals_list: [vals] });
-  return id as number;
-}
 
 async function readPriceList(customer: Customer): Promise<string | undefined> {
   const domain = [['id', '=', customerIds.get(customer)]];
@@ -81,10 +64,7 @@ async function compareOrdersWithGrula(chosen: readonly Customer[], days: string[
 
 before(async () => {
   assert.ok(apiKey, 'ODOO_API_KEY is needed. See test/e2e/README.md');
-  const { uid } = await odoo<{ uid: number }>('res.users', 'context_get', {});
-  const [user] = await odoo<{ company_id: [number, string] }[]>('res.users', 'read', { ids: [uid], fields: ['company_id'] });
-  const [company] = await odoo<{ currency_id: [number, string] }[]>('res.company', 'read', { ids: [user?.company_id[0]], fields: ['currency_id'] });
-  ownCurrency = company?.currency_id[1] ?? '';
+  ownCurrency = await readCompanyCurrency();
   const old = await odoo<number[]>('product.pricelist', 'search', { domain: [['name', '=like', 'Grula %'], ['active', 'in', [true, false]]] });
   await odoo('product.pricelist', 'unlink', { ids: old });
   const [euro] = await odoo<{ id: number }[]>('res.currency', 'search_read', { domain: [['name', '=', 'EUR'], ['active', 'in', [true, false]]], fields: ['id'] });

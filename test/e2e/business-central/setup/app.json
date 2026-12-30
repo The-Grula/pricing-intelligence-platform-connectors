@@ -2,7 +2,7 @@
   "id": "17e7edbb-184d-4c92-8ded-a5e8df55d607",
   "name": "Grula End-to-End Test Setup",
   "publisher": "Grula",
-  "version": "1.0.0.8",
+  "version": "1.0.0.9",
   "brief": "Prepares a demo company for the end-to-end tests. Never install it in a real company.",
   "description": "Prepares a demo company for the end-to-end tests. Never install it in a real company.",
   "privacyStatement": "",

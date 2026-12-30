@@ -12,7 +12,8 @@ permissionset 50140 "GRULA PRICE COPY"
 {
     Caption = 'Grula connector';
     Assignable = true;
-    Permissions = codeunit "Grula Price Copy" = X,
+    Permissions = codeunit "Grula Data" = X,
+                  codeunit "Grula Price Copy" = X,
                   tabledata Currency = R,
                   tabledata Customer = RM,
                   tabledata "Customer Price Group" = RI,

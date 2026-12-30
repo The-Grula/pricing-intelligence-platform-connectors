@@ -1,18 +1,23 @@
 import { createHash } from 'node:crypto';
 import { chunk } from './concurrency.ts';
 import { type Config, isEncrypted, readConfig, readSecret } from './config.ts';
-import { addDays, dayOf } from './days.ts';
+import { addDays, dayOf, subtractMonths, type Day } from './days.ts';
 import { invalidInput, stopped } from './errors.ts';
-import type { CompetingPrice, CopiedPriceList, Erp, ErpCustomer, ErpProduct, PriceChange, PriceRow, StoredPriceRow } from './erps/erp.ts';
+import type { CompetingPrice, CopiedPriceList, Erp, ErpCustomer, ErpProduct, ErpSales, PriceChange, PriceRow, SalesDocument, SalesPeriod, StoredPriceRow } from './erps/erp.ts';
 import { createErp } from './erps/create-erp.ts';
 import { GrulaClient } from './grula/client.ts';
 import { findUnmatched, type MissingPrice, planPriceCopy, type PriceCopy, type PriceGroup, type UnmatchedValue } from './price-copy.ts';
 import type { Runtime } from './runtime.ts';
+import { getSalesFields, readSalesDrivers, sendDocuments, type StepReport } from './sales.ts';
 import { StateFile } from './state.ts';
 import { coversDay, planChange, toPriceOfDay } from './timeline.ts';
 
 const maxDisappearingShare = 0.05;
 const itemsPerCreation = 100;
+/** Grula deletes older sales lines. */
+const keptMonths = 13;
+/** Covers clocks that differ, and changes that the ERP was still saving during the last run. */
+const overlapMilliseconds = 3_600_000;
 
 export interface PriceListReport {
   name: string;
@@ -75,6 +80,11 @@ interface Plan {
 export interface CustomerSelection {
   codes: string[];
   all: boolean;
+}
+
+export interface SalesReport {
+  orders: StepReport;
+  invoices: StepReport;
 }
 
 export interface SwitchPlan {
@@ -203,6 +213,46 @@ export class Connector {
     const unmatched = await this.#findUnmatched(records);
     await this.#writeAndRemoveOnePrice(products[0] as ErpProduct, (customers[0] as ErpCustomer).currency);
     return { customers: customers.length, products: products.length, unmatched: unmatched.length };
+  }
+
+  /** Sends what changed since the last time. Sending a line again changes nothing in Grula. */
+  async sendSales(from?: Day): Promise<SalesReport> {
+    const { sales } = this.erp;
+    if (!sales) throw invalidInput(`The connector can't read orders and invoices of ${this.erp.name}.`);
+    const today = this.#today();
+    const oldestDay = subtractMonths(today, keptMonths);
+    if (from !== undefined && (from < oldestDay || from > today)) throw invalidInput(`--from needs a day from ${oldestDay} to ${today}.`);
+
+    const sentUntil = this.#runtime.now().toISOString();
+    const { state } = this.#states;
+    const { sales: before } = state;
+    const drivers = await readSalesDrivers(this.#client, this.config);
+    const driversHash = hash(drivers);
+    const firstDay = [before?.firstDay ?? today, from ?? today].sort()[0] as Day;
+    const isUpdate = before !== undefined && from === undefined && before.drivers === driversHash;
+    const period: SalesPeriod = {
+      from: firstDay < oldestDay ? oldestDay : firstDay,
+      ...(isUpdate && { changedSince: new Date(Date.parse(before.sentUntil) - overlapMilliseconds) }),
+    };
+    const fields = getSalesFields(drivers);
+    const openOrders = new Set(before?.openOrders);
+
+    async function* readOrders(): AsyncGenerator<SalesDocument[]> {
+      for await (const page of (sales as ErpSales).readOrders(period, fields)) {
+        for (const { number, lines } of page) if (lines.length > 0) openOrders.add(number);
+        yield page;
+      }
+
+      const deleted = (await sales?.findDeletedOrders?.([...openOrders])) ?? [];
+      for (const { number } of deleted) openOrders.delete(number);
+      yield deleted.filter(({ isInvoiced }) => !isInvoiced).map(({ number }) => ({ number, day: today, currency: '', lines: [] }));
+    }
+
+    const orders = await sendDocuments(this.#client, 'ErpOrder', drivers, readOrders());
+    const invoices = await sendDocuments(this.#client, 'Invoice', drivers, sales.readInvoices(period, fields));
+    state.sales = { firstDay: period.from, sentUntil, drivers: driversHash, ...(sales.findDeletedOrders && { openOrders: [...openOrders] }) };
+    this.#states.save();
+    return { orders, invoices };
   }
 
   #findUnmatched({ customers, products }: Records): Promise<UnmatchedValue[]> {
@@ -502,8 +552,12 @@ export class Connector {
   }
 
   #hashConfig(): string {
-    return createHash('sha256').update(JSON.stringify(this.config)).digest('hex');
+    return hash({ ...this.config, sales: undefined });
   }
+}
+
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
 function toLeftOut({ code, problem }: { code: string; problem?: string }): LeftOut[] {

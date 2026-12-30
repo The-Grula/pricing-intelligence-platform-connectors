@@ -4,6 +4,8 @@ import { type Day, dayOf, toInstant } from '../../days.ts';
 import { ConnectorError, ExitCode, invalidInput } from '../../errors.ts';
 import type { CompetingPrice, CopiedPriceList, Erp, ErpCustomer, ErpProduct, ErpRecord, PriceChange, PriceRow, StoredPriceRow } from '../erp.ts';
 import { HttpClient, HttpError, parseJson } from '../../http.ts';
+import { type Json, type OdooRecord, readField, toSpecification } from './fields.ts';
+import { OdooSales } from './odoo-sales.ts';
 import { isCopiedPriceListName } from '../../price-copy.ts';
 import type { Runtime } from '../../runtime.ts';
 
@@ -12,14 +14,8 @@ const productsPerWrite = 200;
 const daysBeforeKeyWarning = 14;
 /** Odoo gives customers without a price list the first one, so copied lists have to come last. */
 const lastSequence = 10_000;
-const attributePrefix = 'attribute:';
 
-type Json = Record<string, unknown>;
 type Domain = unknown[];
-
-interface OdooRecord extends Json {
-  id: number;
-}
 
 interface OdooPriceItem extends OdooRecord {
   product_id: [number, string] | false;
@@ -43,43 +39,6 @@ function readDomain(filter: unknown, name: string): Domain | undefined {
   return filter;
 }
 
-function toSpecification(fields: string[]): Json {
-  const specification: Json = {};
-
-  for (const field of fields) {
-    if (field.startsWith(attributePrefix)) {
-      specification.product_template_attribute_value_ids = { fields: { name: {}, attribute_id: { fields: { name: {} } } } };
-      continue;
-    }
-
-    const names = field.split('.');
-    let level = specification;
-
-    names.forEach((name, index) => {
-      const entry = (level[name] ?? {}) as { fields?: Json };
-      level[name] = entry;
-      if (index < names.length - 1) level = entry.fields ??= {};
-    });
-  }
-
-  return specification;
-}
-
-function readPath(value: unknown, names: string[]): string[] {
-  if (Array.isArray(value)) return [...new Set(value.flatMap((item) => readPath(item, names)))];
-  if (value === false || value === null || value === undefined || value === '') return [];
-  const [name, ...rest] = names;
-  if (name !== undefined) return readPath((value as Json)[name], rest);
-  return [typeof value === 'object' ? String((value as OdooRecord).id) : String(value)];
-}
-
-function readField(record: OdooRecord, field: string): string[] {
-  if (!field.startsWith(attributePrefix)) return readPath(record, field.split('.'));
-  const attribute = field.slice(attributePrefix.length);
-  const values = record.product_template_attribute_value_ids as { name: string; attribute_id: { name: string } }[];
-  return values.filter((value) => value.attribute_id.name === attribute).map(({ name }) => name);
-}
-
 function toErpRecord(record: OdooRecord, code: unknown, name: unknown, fields: string[]): ErpRecord {
   const values = fields.map((field) => [field, readField(record, field)] as const);
   const several = values.find(([, found]) => found.length > 1);
@@ -95,6 +54,11 @@ function toErpRecord(record: OdooRecord, code: unknown, name: unknown, fields: s
 export class Odoo implements Erp {
   readonly name = 'Odoo';
   readonly identity: string;
+  readonly sales = new OdooSales({
+    readPages: (model, domain, specification, limit) => this.#readPages(model, domain, specification, limit),
+    getCompanyId: async () => (await this.#getCompany()).id,
+    getTimeZone: () => this.#options.timeZone,
+  });
   readonly #http: HttpClient;
   readonly #config: OdooConfig;
   readonly #options: Options;
@@ -307,18 +271,22 @@ export class Odoo implements Erp {
   }
 
   async #read(model: string, domain: Domain, specification: Json, includeArchived = false): Promise<OdooRecord[]> {
-    const records: OdooRecord[] = [];
+    const pages = await Array.fromAsync(this.#readPages(model, domain, specification, recordsPerPage, includeArchived));
+    return pages.flat();
+  }
 
-    for (;;) {
-      const { records: page } = await this.#call<{ records: OdooRecord[] }>(
+  async *#readPages(model: string, domain: Domain, specification: Json, limit: number, includeArchived = false): AsyncGenerator<OdooRecord[]> {
+    for (let after = 0; ; ) {
+      const { records } = await this.#call<{ records: OdooRecord[] }>(
         model,
         'web_search_read',
-        { domain: ['&', ['id', '>', records.at(-1)?.id ?? 0], ...toSingleCondition(domain)], specification, limit: recordsPerPage, order: 'id' },
+        { domain: ['&', ['id', '>', after], ...toSingleCondition(domain)], specification, limit, order: 'id' },
         true,
         includeArchived ? { active_test: false } : {},
       );
-      records.push(...page);
-      if (page.length < recordsPerPage) return records;
+      yield records;
+      if (records.length < limit) return;
+      after = (records.at(-1) as OdooRecord).id;
     }
   }
 

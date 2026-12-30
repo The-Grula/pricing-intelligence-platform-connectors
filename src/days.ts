@@ -47,6 +47,13 @@ export function addDays(day: Day, count: number): Day {
   return new Date(Date.parse(day) + count * millisecondsPerDay).toISOString().slice(0, 10);
 }
 
+/** The last day of a month that has no such day. */
+export function subtractMonths(day: Day, count: number): Day {
+  const [year, month, dayOfMonth] = day.split('-').map(Number) as [number, number, number];
+  const lastDay = new Date(Date.UTC(year, month - count, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 - count, Math.min(dayOfMonth, lastDay))).toISOString().slice(0, 10);
+}
+
 export function firstDayPricedAfter(change: Date, timeZone: string): Day {
   const day = dayOf(change, timeZone);
   return noonOf(day, timeZone) >= change ? day : addDays(day, 1);

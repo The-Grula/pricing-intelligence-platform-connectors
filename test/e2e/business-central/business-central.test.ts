@@ -4,18 +4,13 @@ import { before, test } from 'node:test';
 import type { Day } from '../../../src/days.ts';
 import type { GrulaSetup } from '../grula.ts';
 import { ConnectorFolder } from '../run-connector.ts';
+import { callCodeunit, companyName, create, findCompany, url } from './api.ts';
 import { askGrula, countries, type Customer, customers, dealEnd, discountDay, inDays, priceDay, type Product, products, setUpRules, timeZone, today } from '../scenario.ts';
 
-const url = process.env.BC_URL ?? 'http://127.0.0.1:7048/BC';
-const apiUrl = process.env.BC_API_URL ?? `${url}/api/v2.0`;
-const companyName = process.env.BC_COMPANY ?? 'CRONUS International Ltd.';
-const user = process.env.BC_USER ?? '';
-const password = process.env.BC_PASSWORD ?? '';
 const prefix = `E${Date.now().toString(36)}-`.toUpperCase();
 const connectorUser = `${prefix}USER`;
 const connectorPassword = `Grula-${randomUUID()}`;
 const ownPrice = 777;
-let company = '';
 let ownCurrency = '';
 const config = {
   erp: { type: 'businessCentral', url, company: companyName },
@@ -29,24 +24,6 @@ let connector: ConnectorFolder;
 
 const foreignCurrency = (): string => (ownCurrency === 'EUR' ? 'USD' : 'EUR');
 const currencyOf = (customer: Customer): string => (customer === 'C5' ? foreignCurrency() : ownCurrency);
-
-async function send<T>(method: string, address: string, body?: unknown): Promise<T> {
-  const response = await fetch(address, {
-    method,
-    headers: { Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`, 'Content-Type': 'application/json' },
-    ...(body !== undefined && { body: JSON.stringify(body) }),
-  });
-  const text = await response.text();
-  assert.ok(response.ok, `${method} ${address} answered ${response.status}: ${text.slice(0, 500)}`);
-  return (text ? JSON.parse(text) : undefined) as T;
-}
-
-const create = <T>(entity: string, values: Record<string, unknown>): Promise<T> => send('POST', `${apiUrl}/companies(${company})/${entity}`, values);
-
-async function callCodeunit(name: string, parameters: Record<string, unknown> = {}): Promise<string | undefined> {
-  const answer = await send<{ value: string } | undefined>('POST', `${url}/ODataV4/${name}?company=${encodeURIComponent(companyName)}`, parameters);
-  return answer?.value;
-}
 
 function callService(procedure: string, request?: unknown): Promise<string | undefined> {
   return callCodeunit(`GrulaPriceCopy_${procedure}`, request === undefined ? {} : { request: typeof request === 'string' ? request : JSON.stringify(request) });
@@ -110,13 +87,9 @@ async function compareOrdersWithGrula(chosen: readonly Customer[], days: Day[]):
 }
 
 before(async () => {
-  assert.match(url, /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//, 'These tests change data. BC_URL must be a local Business Central');
-  assert.ok(user && password, 'BC_USER and BC_PASSWORD are needed. See test/e2e/README.md');
-  const { value } = await send<{ value: { id: string; name: string }[] }>('GET', `${apiUrl}/companies`);
-  company = value.find(({ name }) => name === companyName)?.id ?? '';
-  assert.ok(company, `There is no company ${companyName}`);
+  await findCompany();
   await callCodeunit('GrulaTestSetup_EnablePriceLists');
-  await callCodeunit('GrulaTestSetup_CreateConnectorUser', { userName: connectorUser, password: connectorPassword });
+  await callCodeunit('GrulaTestSetup_CreateConnectorUser', { userName: connectorUser, password: connectorPassword, permissionSets: 'GRULA PRICE COPY|D365 READ' });
   ownCurrency = (await readService<{ currency: string }>('ReadCompany')).currency;
 
   for (const { code } of await readService<{ code: string }[]>('ReadPriceLists')) await callService('RetirePriceList', code);

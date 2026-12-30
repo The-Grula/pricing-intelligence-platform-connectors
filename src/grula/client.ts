@@ -62,6 +62,30 @@ export interface LookedUpPrice {
   pricingVersion: number;
 }
 
+export type SalesStep = 'ErpOrder' | 'Invoice';
+
+export interface SalesLine {
+  document: string;
+  line: string;
+  customer: string;
+  product: string;
+  documentDate: string;
+  quantity: number;
+  currencyThreeLetterCode: string;
+  netPrice: number;
+  drivers: { name: string; value: string }[];
+  orderDate?: string;
+  origin?: { step: SalesStep; document: string; line: string };
+  creditedInvoice?: { document: string; line: string };
+  isProduct: boolean;
+}
+
+export interface SalesReceipt {
+  receivedCount: number;
+  changedCount: number;
+  tooOldCount: number;
+}
+
 interface Page<T> {
   items: T[];
   total: number;
@@ -125,6 +149,19 @@ export class GrulaClient {
 
   async lookUpPrices(priceRequests: PriceLookup[]): Promise<(LookedUpPrice | null)[]> {
     return this.#send('POST', '/api/v1/prices', {}, { environmentId: this.#environmentId, priceRequests }, { 'X-Price-Copy': 'true' });
+  }
+
+  /** Lines Grula had of these documents before, and that aren't sent again, count as withdrawn. */
+  async sendSalesLines(step: SalesStep, lines: SalesLine[], completeDocuments: string[]): Promise<SalesReceipt> {
+    try {
+      return await this.#send('POST', '/api/v1/sales-checks/sales-lines', {}, { environmentId: this.#environmentId, step, lines, completeDocuments });
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) {
+        throw new ConnectorError(ExitCode.InvalidInput, 'Grula refused the sales lines. Sales checks are not switched on, or the Environment ID is wrong.');
+      }
+
+      throw error;
+    }
   }
 
   async createDriverItems(driverItems: { driverId: string; name: string; value: string }[]): Promise<void> {

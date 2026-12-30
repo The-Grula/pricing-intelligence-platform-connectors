@@ -5,6 +5,8 @@ import { invalidInput } from './errors.ts';
 
 export type DriverMapping = { customer: string } | { product: string } | { value: string } | { leaveOut: true };
 
+export type SalesDriverMapping = DriverMapping | { order: string };
+
 export interface OdooConfig {
   type: 'odoo';
   url: string;
@@ -36,6 +38,8 @@ export interface Config {
   customers: { filter?: unknown };
   products: { filter?: unknown };
   drivers: Record<string, DriverMapping>;
+  /** What is different for the lines of orders and invoices. */
+  sales?: { drivers: Record<string, SalesDriverMapping> };
 }
 
 type Json = Record<string, unknown>;
@@ -93,20 +97,32 @@ function readErp(root: Json): ErpConfig {
   return { ...erp, ...(erp.url !== undefined && { url: readUrl(erp.url, 'erp.url') }) } as unknown as ErpConfig;
 }
 
-function readDrivers(root: Json): Record<string, DriverMapping> {
-  const drivers = root.drivers;
-  if (typeof drivers !== 'object' || drivers === null || Object.keys(drivers).length === 0) fail('"drivers" must say where the value of each driver comes from.');
+function readMappings(drivers: unknown, name: string, sources: Record<string, string>): Json {
+  if (typeof drivers !== 'object' || drivers === null || Object.keys(drivers).length === 0) fail(`"${name}" must say where the value of each driver comes from.`);
+  const forms = Object.entries(sources).map(([source, value]) => `{"${source}": "${value}"}`);
 
-  for (const [name, mapping] of Object.entries(drivers)) {
+  for (const [driver, mapping] of Object.entries(drivers)) {
     const entries = Object.entries((mapping ?? {}) as Json);
     const [kind, value] = entries[0] ?? [];
     const isText = typeof value === 'string' && value !== '';
-    const isValid = entries.length === 1 && ((['customer', 'product', 'value'].includes(kind ?? '') && isText) || (kind === 'leaveOut' && value === true));
-    if (!isValid) fail(`driver "${name}" needs exactly one of {"customer": "field"}, {"product": "field"}, {"value": "text"} or {"leaveOut": true}.`);
+    const isValid = entries.length === 1 && ((Object.hasOwn(sources, kind ?? '') && isText) || (kind === 'leaveOut' && value === true));
+    if (!isValid) fail(`driver "${driver}" needs exactly one of ${forms.join(', ')} or {"leaveOut": true}.`);
   }
 
-  if (!Object.values(drivers).some((mapping: Json) => 'product' in mapping)) fail('at least one driver must come from a product field.');
-  return drivers as Record<string, DriverMapping>;
+  return drivers as Json;
+}
+
+const copySources = { customer: 'field', product: 'field', value: 'text' };
+
+function readDrivers(root: Json): Record<string, DriverMapping> {
+  const drivers = readMappings(root.drivers, 'drivers', copySources) as Record<string, DriverMapping>;
+  if (!Object.values(drivers).some((mapping) => 'product' in mapping)) fail('at least one driver must come from a product field.');
+  return drivers;
+}
+
+function readSales(root: Json): Config['sales'] {
+  const { drivers } = readObject(root, 'sales', ['drivers']);
+  return { drivers: readMappings(drivers, 'sales.drivers', { ...copySources, order: 'field' }) as Record<string, SalesDriverMapping> };
 }
 
 function readTimeZone(value: unknown, now: Date): string {
@@ -141,7 +157,7 @@ export function readConfig(folder: string, now: Date): Config {
     fail(`it isn't valid JSON (${(error as Error).message}).`);
   }
 
-  readObject({ root }, 'root', ['grula', 'erp', 'timeZone', 'drivers'], ['customers', 'products']);
+  readObject({ root }, 'root', ['grula', 'erp', 'timeZone', 'drivers'], ['customers', 'products', 'sales']);
   const grula = readObject(root, 'grula', ['environmentId'], ['url']);
 
   return {
@@ -151,6 +167,7 @@ export function readConfig(folder: string, now: Date): Config {
     customers: root.customers === undefined ? {} : readObject(root, 'customers', [], ['filter']),
     products: root.products === undefined ? {} : readObject(root, 'products', [], ['filter']),
     drivers: readDrivers(root),
+    ...(root.sales !== undefined && { sales: readSales(root) }),
   };
 }
 
