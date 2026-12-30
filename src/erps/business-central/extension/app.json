@@ -2,7 +2,7 @@
   "id": "6f0a3b52-5d0e-4c53-9d8f-0f5c6f3a7e21",
   "name": "Grula Price Copy",
   "publisher": "Grula",
-  "version": "0.1.0.0",
+  "version": "0.1.1.0",
   "brief": "Lets the Grula connector copy prices into price lists, and read sales prices.",
   "description": "Gives the Grula connector access to the price lists it creates, and to the customer field that names a customer's price list. With a permission set of its own, it can read orders, invoices and credit memos.",
   "privacyStatement": "",

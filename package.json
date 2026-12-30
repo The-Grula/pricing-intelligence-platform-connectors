@@ -1,6 +1,6 @@
 {
   "name": "@grula/erp-connector",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Copies prices from the Grula Pricing Intelligence Platform into Odoo, Microsoft Dynamics 365 Business Central and SAP Business One, and sends the prices of orders and invoices back to be checked.",
   "license": "MIT",
   "private": true,

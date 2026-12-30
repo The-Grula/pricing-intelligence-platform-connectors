@@ -1,7 +1,7 @@
 # Business Central 28 and newer
 
 1. Turn on **Feature Management > New sales pricing experience**, if it isn't on already.
-2. Install the extension **Grula Price Copy**: upload `GrulaPriceCopy.app` under **Extension Management**. It adds two web services and two permission sets, and no pages or tables. To build it yourself, run `src/erps/business-central/extension/build.sh`, which writes it to `build`.
+2. Install the extension **Grula Price Copy**: unpack `GrulaPriceCopy.zip` from the [latest release](https://github.com/The-Grula/pricing-intelligence-platform-connectors/releases/latest), and upload the `GrulaPriceCopy.app` in it under **Extension Management**. It adds two web services and two permission sets, and no pages or tables. To build it yourself, run `src/erps/business-central/extension/build.sh`, which writes it to `build`.
 3. Give the connector access.
 
 ## Online

@@ -32,6 +32,7 @@ jobs:
       - run: bash src/erps/business-central/extension/build.sh
       - run: docker build -t "grula-erp:$GITHUB_REF_NAME" .
       - run: docker save "grula-erp:$GITHUB_REF_NAME" | gzip > grula-erp-image.tar.gz
-      - run: gh release create "$GITHUB_REF_NAME" --generate-notes grula-erp-connector-*.tgz grula-erp-image.tar.gz build/GrulaPriceCopy.app
+      - run: zip -j GrulaPriceCopy.zip build/GrulaPriceCopy.app # GitHub refuses release files that end in .app
+      - run: gh release create "$GITHUB_REF_NAME" --generate-notes grula-erp-connector-*.tgz grula-erp-image.tar.gz GrulaPriceCopy.zip
         env:
           GH_TOKEN: ${{ github.token }}
